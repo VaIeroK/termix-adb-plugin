@@ -300,6 +300,7 @@
     "pinFile": "Pin file",
     "addToShortcuts": "Add to shortcuts",
     "pasteFailed": "Paste failed",
+    "crossHostTransferUnavailable": "The ADB file manager cannot transfer files between hosts yet.",
     "noUndoableActions": "No undoable actions",
     "undoCopySuccess_one": "Undid copy operation: Deleted {{count}} copied file",
     "undoCopySuccess_other": "Undid copy operation: Deleted {{count}} copied files",

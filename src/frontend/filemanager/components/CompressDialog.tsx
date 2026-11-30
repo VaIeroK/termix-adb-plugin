@@ -12,7 +12,7 @@ interface CompressDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   fileNames: string[];
-  onCompress: (archiveName: string, format: string) => void;
+  onCompress: (archiveName: string) => void;
 }
 
 export function CompressDialog({
@@ -23,7 +23,7 @@ export function CompressDialog({
 }: CompressDialogProps) {
   const { t } = useTranslation();
   const [archiveName, setArchiveName] = useState("");
-  const [format, setFormat] = useState("zip");
+  const [format, setFormat] = useState("tar.gz");
 
   useEffect(() => {
     if (open && fileNames.length > 0) {
@@ -40,25 +40,18 @@ export function CompressDialog({
     if (!archiveName.trim()) return;
 
     let finalName = archiveName.trim();
+    const baseName = finalName.replace(/\.(?:tar\.gz|tgz|tar\.bz2|tbz2|tar\.xz|txz|tar|zip|7z)$/i, "");
     const extensions: Record<string, string> = {
-      zip: ".zip",
       "tar.gz": ".tar.gz",
       "tar.bz2": ".tar.bz2",
       "tar.xz": ".tar.xz",
       tar: ".tar",
-      "7z": ".7z",
     };
+    finalName = `${baseName}${extensions[format]}`;
 
-    const expectedExtension = extensions[format];
-    if (expectedExtension && !finalName.endsWith(expectedExtension)) {
-      finalName += expectedExtension;
-    }
-
-    onCompress(finalName, format);
+    onCompress(finalName);
     onOpenChange(false);
   };
-
-  const formats = ["zip", "tar.gz", "tar.bz2", "tar.xz", "tar", "7z"] as const;
 
   return (
     <InlineView
@@ -105,10 +98,11 @@ export function CompressDialog({
           <Label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
             {t("fileManager.compressionFormat")}
           </Label>
-          <div className="grid grid-cols-3 gap-1">
-            {formats.map((f) => (
+          <div className="grid grid-cols-2 gap-1">
+            {(["tar.gz", "tar.bz2", "tar.xz", "tar"] as const).map((f) => (
               <button
                 key={f}
+                type="button"
                 onClick={() => setFormat(f)}
                 className={`py-2 text-xs font-bold uppercase tracking-widest border transition-colors ${
                   format === f

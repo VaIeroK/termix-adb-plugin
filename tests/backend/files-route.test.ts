@@ -462,14 +462,70 @@ describe("/files route", () => {
     ).toMatchObject({ ok: false });
     expect(
       await ask(4, {
+        op: "compress",
+        paths: ["/sdcard/a.txt"],
+        to: "/sdcard/ab.tar.bz2",
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      await ask(5, {
+        op: "compress",
+        paths: ["/sdcard/a.txt"],
+        to: "/sdcard/ab.tar.xz",
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      await ask(6, {
+        op: "compress",
+        paths: ["/sdcard/a.txt"],
+        to: "/sdcard/ab.tar",
+      }),
+    ).toMatchObject({ ok: true });
+    expect(device.commands.some((c) => c.startsWith("tar -cjf"))).toBe(true);
+    expect(device.commands.some((c) => c.startsWith("tar -cJf"))).toBe(true);
+    expect(device.commands.some((c) => c.startsWith("tar -cf"))).toBe(true);
+    expect(
+      await ask(7, {
         op: "extract",
         path: "/sdcard/ab.tar.gz",
         to: "/sdcard/out",
       }),
     ).toMatchObject({ ok: true });
+    expect(device.commands.some((c) => c.startsWith("tar -xzf"))).toBe(true);
+    expect(
+      await ask(8, {
+        op: "extract",
+        path: "/sdcard/ab.tar.bz2",
+        to: "/sdcard/out",
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      await ask(9, {
+        op: "extract",
+        path: "/sdcard/ab.tar.xz",
+        to: "/sdcard/out",
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      await ask(10, {
+        op: "extract",
+        path: "/sdcard/ab.tar",
+        to: "/sdcard/out",
+      }),
+    ).toMatchObject({ ok: true });
+    expect(device.commands.some((c) => c.startsWith("tar -xjf"))).toBe(true);
+    expect(device.commands.some((c) => c.startsWith("tar -xJf"))).toBe(true);
     expect(device.commands.some((c) => c.startsWith("tar -xf"))).toBe(true);
     expect(
-      await ask(5, { op: "extract", path: "/sdcard/a.txt" }),
+      await ask(11, {
+        op: "extract",
+        path: "/sdcard/archive.zip",
+        to: "/sdcard/out",
+      }),
+    ).toMatchObject({ ok: true });
+    expect(device.commands.some((c) => c.startsWith("unzip -o"))).toBe(true);
+    expect(
+      await ask(12, { op: "extract", path: "/sdcard/a.txt" }),
     ).toMatchObject({ ok: false });
     socket.close();
   });

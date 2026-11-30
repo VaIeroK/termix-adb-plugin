@@ -602,7 +602,7 @@ export function registerFilesRoute(
             return;
           }
           case "compress": {
-            // Items from one folder into a .tar.gz (Android has tar, not zip).
+            // Android's toybox tar can create gzip, bzip2, xz, and plain tar.
             const sources = (message.paths ?? []).map(assertDevicePath);
             const archive = assertDevicePath(message.to ?? "");
             if (sources.length === 0) throw new Error("Nothing to compress");
@@ -610,14 +610,21 @@ export function registerFilesRoute(
             if (sources.some((p) => parentOf(p) !== parent)) {
               throw new Error("Items must be in the same folder");
             }
-            if (!/\.(tar\.gz|tgz)$/i.test(archive)) {
-              throw new Error("The archive name must end with .tar.gz");
-            }
+            const compression = /\.(tar\.gz|tgz)$/i.test(archive)
+              ? "z"
+              : /\.(tar\.bz2|tbz2)$/i.test(archive)
+                ? "j"
+                : /\.(tar\.xz|txz)$/i.test(archive)
+                  ? "J"
+                  : /\.tar$/i.test(archive)
+                    ? ""
+                    : null;
+            if (compression === null) throw new Error("Unsupported archive type");
             if (await statPath(adb as AdbConnection, archive)) {
               throw new Error(`${baseName(archive)} already exists there`);
             }
             await run(
-              `tar -czf ${shellQuote(archive)} -C ${shellQuote(parent)} ${sources
+              `tar -c${compression}f ${shellQuote(archive)} -C ${shellQuote(parent)} ${sources
                 .map((p) => shellQuote(baseName(p)))
                 .join(" ")}`,
             );
@@ -629,7 +636,7 @@ export function registerFilesRoute(
             return;
           }
           case "extract": {
-            // .tar, .tar.gz, .tgz, .tar.bz2 and .zip into a folder.
+            // Extract archive formats supported by Android's built-in tools.
             const archive = assertDevicePath(message.path ?? "");
             const into = assertDevicePath(message.to ?? parentOf(archive));
             const folder = await statPath(adb as AdbConnection, into);
@@ -638,7 +645,19 @@ export function registerFilesRoute(
               await run(
                 `unzip -o ${shellQuote(archive)} -d ${shellQuote(into)}`,
               );
-            } else if (/\.(tar|tar\.gz|tgz|tar\.bz2|tbz2)$/i.test(archive)) {
+            } else if (/\.(tar\.gz|tgz)$/i.test(archive)) {
+              await run(
+                `tar -xzf ${shellQuote(archive)} -C ${shellQuote(into)}`,
+              );
+            } else if (/\.(tar\.bz2|tbz2)$/i.test(archive)) {
+              await run(
+                `tar -xjf ${shellQuote(archive)} -C ${shellQuote(into)}`,
+              );
+            } else if (/\.(tar\.xz|txz)$/i.test(archive)) {
+              await run(
+                `tar -xJf ${shellQuote(archive)} -C ${shellQuote(into)}`,
+              );
+            } else if (/\.tar$/i.test(archive)) {
               await run(
                 `tar -xf ${shellQuote(archive)} -C ${shellQuote(into)}`,
               );

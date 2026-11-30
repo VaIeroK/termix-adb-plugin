@@ -71,7 +71,6 @@ import { useLocalTransfers } from "./hooks/useLocalTransfers.ts";
 import { usePaneWidth } from "./hooks/usePaneWidth.ts";
 import { PaneResizeHandle } from "./components/PaneResizeHandle.tsx";
 import { isLocalFileBrowserAvailable } from "./lib/local-files";
-import { TransferToHostDialog } from "./components/TransferToHostDialog.tsx";
 import { FileManagerTrashDialog } from "./FileManagerTrashDialog.tsx";
 import { TerminalWindow } from "./components/TerminalWindow.tsx";
 import type { SSHHost, FileItem } from "./host-types";
@@ -125,11 +124,6 @@ import {
   addFolderShortcut,
   getPinnedFiles,
 } from "./api/file-manager-data-api";
-import {
-  transferToHost,
-  addTransferRecent,
-  type TransferMethodPreference,
-} from "./api/transfer-api";
 import type { DiskFilesystem, HostDiskInfo } from "./disk-info";
 import {
   getAdaptiveResourceBudget,
@@ -142,8 +136,6 @@ import {
   markFilePreviewUsed,
   preloadFilePreview,
 } from "./file-preview-preload";
-import { beginTransferProgressMonitoring } from "./transferProgressMonitor.tsx";
-import { createFormatTransferMetrics } from "./transferMetricsFormat.ts";
 import {
   ArchiveProgress,
   type ArchiveProgressState,
@@ -206,10 +198,6 @@ function FileManagerContent({
 }: FileManagerProps) {
   const { openWindow } = useWindowManager();
   const { t } = useTranslation();
-  const formatTransferMetrics = useMemo(
-    () => createFormatTransferMetrics(t),
-    [t],
-  );
   const confirm = useConfirm();
   const userSettings = useSettings("user").values;
   const confirmBeforeTrash = userSettings.confirmBeforeTrash !== false;
@@ -217,6 +205,7 @@ function FileManagerContent({
   const { addLog, clearLogs } = useConnectionLog();
 
   const [currentHost] = useState<SSHHost | null>(initialHost || null);
+  const initialDirectory = initialPath || "/sdcard";
   const preferredProtocol = usePreferredProtocol(currentHost?.id);
   const protocol = fileProtocol(currentHost, preferredProtocol);
   const isFtp = !!protocol && protocol !== "sftp";
@@ -228,24 +217,12 @@ function FileManagerContent({
     toast.info(t("fileManager.lockedNotice"));
     return true;
   };
-  const [currentPath, setCurrentPath] = useState(
-    initialPath ||
-      fileManagerHostSetting(initialHost, "defaultPath", "") ||
-      ".",
-  );
+  const [currentPath, setCurrentPath] = useState(initialDirectory);
   const currentPathRef = useRef(currentPath);
   const pendingDeleteRef = useRef<Promise<unknown>>(Promise.resolve());
   currentPathRef.current = currentPath;
-  const lastSuccessfulPathRef = useRef(
-    initialPath ||
-      fileManagerHostSetting(initialHost, "defaultPath", "") ||
-      ".",
-  );
-  const [navHistory, setNavHistory] = useState<string[]>([
-    initialPath ||
-      fileManagerHostSetting(initialHost, "defaultPath", "") ||
-      ".",
-  ]);
+  const lastSuccessfulPathRef = useRef(initialDirectory);
+  const [navHistory, setNavHistory] = useState<string[]>([initialDirectory]);
   const [navIndex, setNavIndex] = useState(0);
   const [files, setFiles] = useState<FileItem[]>([]);
   const filesRef = useRef(files);
@@ -495,10 +472,6 @@ function FileManagerContent({
   const [compressDialogFiles, setCompressDialogFiles] = useState<FileItem[]>(
     [],
   );
-  const [transferDialogOpen, setTransferDialogOpen] = useState(false);
-  const [transferFiles, setTransferFiles] = useState<FileItem[]>([]);
-  const [transferMove, setTransferMove] = useState(false);
-
   const [sudoDialogOpen, setSudoDialogOpen] = useState(false);
   const [askingUsername, setAskingUsername] = useState(false);
   const [deletingPaths, setDeletingPaths] = useState<ReadonlySet<string>>(
@@ -855,13 +828,23 @@ function FileManagerContent({
 
       try {
         const authRequestId = ++directoryRequestRef.current;
-        const response = await listSSHFiles(sessionId, currentPath);
-        publishConnectedListing(
-          sessionId,
-          currentPath,
-          response,
-          authRequestId,
-        );
+        let startPath = currentPath;
+        let response: Awaited<ReturnType<typeof listSSHFiles>>;
+        try {
+          response = await listSSHFiles(sessionId, startPath);
+        } catch (error) {
+          // `/sdcard` is the useful Android home on most devices, but some
+          // devices do not expose it. In that case start at the filesystem root.
+          if (startPath !== "/sdcard" || initialPath) throw error;
+          startPath = "/";
+          response = await listSSHFiles(sessionId, startPath);
+          currentPathRef.current = startPath;
+          lastPathChangeRef.current = startPath;
+          setCurrentPath(startPath);
+          setNavHistory([startPath]);
+          setNavIndex(0);
+        }
+        publishConnectedListing(sessionId, startPath, response, authRequestId);
         clearSelection();
         initialLoadDoneRef.current = true;
 
@@ -2646,61 +2629,6 @@ function FileManagerContent({
     });
   }
 
-  async function handleCrossHostPaste() {
-    if (blockedByLock()) return;
-    if (!clipboard || !sshSessionId || !currentHost) return;
-
-    const { files, operation, sourceSessionId } = clipboard;
-    if (!sourceSessionId) return;
-
-    const sourcePaths = files.map((f) => f.path);
-    const isSingleFile = files.length === 1 && files[0].type === "file";
-    const base = currentPath.replace(/\/+$/, "") || "/";
-    const destPath = isSingleFile
-      ? base.endsWith("/")
-        ? `${base}${files[0].name}`
-        : `${base}/${files[0].name}`
-      : base;
-
-    try {
-      const { transferId } = await transferToHost(
-        sourceSessionId,
-        sourcePaths,
-        sshSessionId,
-        destPath,
-        operation === "cut",
-        "auto",
-        2,
-      );
-
-      const monitorHandle = beginTransferProgressMonitoring(transferId, t, {
-        formatTransferMetrics,
-      });
-      if (!monitorHandle) return;
-
-      const finalStatus = await monitorHandle.waitForCompletion;
-
-      if (
-        finalStatus.status !== "success" &&
-        finalStatus.status !== "partial"
-      ) {
-        return;
-      }
-
-      if (operation === "cut") {
-        setClipboard(null);
-      }
-
-      handleRefreshDirectory();
-      clearSelection();
-    } catch (error: unknown) {
-      const err = error as { message?: string };
-      toast.error(
-        `${t("transfer.transferError")}: ${err.message || t("fileManager.unknownError")}`,
-      );
-    }
-  }
-
   async function transferItems(
     items: FileItem[],
     targetDir: string,
@@ -2820,7 +2748,7 @@ function FileManagerContent({
       clipboard.sourceHostId !== null &&
       clipboard.sourceHostId !== currentHost?.id
     ) {
-      await handleCrossHostPaste();
+      toast.error(t("fileManager.crossHostTransferUnavailable"));
       return;
     }
     try {
@@ -2902,7 +2830,7 @@ function FileManagerContent({
     setCompressDialogFiles(files);
   }
 
-  async function handleCompress(archiveName: string, format: string) {
+  async function handleCompress(archiveName: string) {
     if (!sshSessionId || compressDialogFiles.length === 0) return;
 
     try {
@@ -2922,9 +2850,6 @@ function FileManagerContent({
         sshSessionId,
         paths,
         archiveName,
-        format,
-        currentHost?.id,
-        currentHost?.userId?.toString(),
       );
 
       toast.success(
@@ -2937,77 +2862,6 @@ function FileManagerContent({
     } catch (error: unknown) {
       const errorMessage = getErrorMessage(error, String(error));
       toast.error(`${t("fileManager.compressFailed")}: ${errorMessage}`);
-    }
-  }
-
-  function handleOpenTransferDialog(files: FileItem[], move: boolean) {
-    if (move && blockedByLock()) return;
-    setTransferFiles(files);
-    setTransferMove(move);
-    setTransferDialogOpen(true);
-  }
-
-  async function handleTransferConfirm(
-    destSessionId: string,
-    destHostId: number,
-    destPath: string,
-    destPathLabel: string,
-    methodPreference: TransferMethodPreference,
-    parallelSegmentCount?: number,
-  ) {
-    if (!sshSessionId || !currentHost?.id || transferFiles.length === 0) return;
-
-    const sourcePaths = transferFiles.map((f) => f.path);
-
-    try {
-      await ensureSSHConnection();
-
-      const { transferId } = await transferToHost(
-        sshSessionId,
-        sourcePaths,
-        destSessionId,
-        destPath,
-        transferMove,
-        methodPreference,
-        parallelSegmentCount,
-      );
-
-      const monitorHandle = beginTransferProgressMonitoring(transferId, t, {
-        formatTransferMetrics,
-      });
-      if (!monitorHandle) return;
-
-      const finalStatus = await monitorHandle.waitForCompletion;
-
-      if (
-        finalStatus.status !== "success" &&
-        finalStatus.status !== "partial"
-      ) {
-        return;
-      }
-
-      void addTransferRecent(
-        currentHost.id,
-        destHostId,
-        destPathLabel,
-        destPathLabel,
-      );
-
-      window.dispatchEvent(
-        new CustomEvent("file-manager:refresh", {
-          detail: { hostId: destHostId, path: destPathLabel },
-        }),
-      );
-
-      if (transferMove) {
-        handleRefreshDirectory();
-        clearSelection();
-      }
-    } catch (error: unknown) {
-      const err = error as { message?: string };
-      toast.error(
-        `${t("transfer.transferError")}: ${err.message || t("fileManager.unknownError")}`,
-      );
     }
   }
 
@@ -3751,8 +3605,6 @@ function FileManagerContent({
         windowId={windowId}
         hostConfig={currentHost}
         initialPath={path}
-        initialX={offsetX}
-        initialY={offsetY}
         onPromoteToTab={onOpenTerminalTab}
       />
     );
@@ -3798,8 +3650,6 @@ function FileManagerContent({
         windowId={windowId}
         hostConfig={currentHost}
         initialPath={fileDir}
-        initialX={offsetX}
-        initialY={offsetY}
         executeCommand={executeCmd}
         onPromoteToTab={onOpenTerminalTab}
       />
@@ -4305,7 +4155,6 @@ function FileManagerContent({
                 onCopyPath={handleCopyPath}
                 onInstallApk={handleInstallApk}
                 onCopyFolderLink={handleCopyFolderLink}
-                onTransferToHost={isFtp ? undefined : handleOpenTransferDialog}
               />
             </div>
           </div>
@@ -4322,18 +4171,6 @@ function FileManagerContent({
           }}
         />
       </PanelShell>
-
-      {currentHost && (
-        <TransferToHostDialog
-          open={transferDialogOpen}
-          onOpenChange={setTransferDialogOpen}
-          files={transferFiles}
-          move={transferMove}
-          sourceHost={currentHost}
-          sourceSessionId={sshSessionId}
-          onConfirm={handleTransferConfirm}
-        />
-      )}
 
       {currentHost && (
         <PassphraseDialog

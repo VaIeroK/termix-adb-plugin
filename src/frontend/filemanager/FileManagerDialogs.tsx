@@ -16,7 +16,7 @@ type FileManagerDialogsProps = {
   onResolveConflict: (choice: ConflictChoice | null) => void;
   compressDialogFiles: FileItem[];
   setCompressDialogFiles: (files: FileItem[]) => void;
-  handleCompress: (archiveName: string, format: string) => void | Promise<void>;
+  handleCompress: (archiveName: string) => void | Promise<void>;
   totpRequired: boolean;
   totpPrompt: string;
   handleTotpSubmit: (code: string) => void | Promise<void>;

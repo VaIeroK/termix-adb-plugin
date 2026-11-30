@@ -18,7 +18,6 @@ import {
   Star,
   Bookmark,
   FileArchive,
-  ArrowRightLeft,
   Link,
   ExternalLink,
 } from "lucide-react";
@@ -72,7 +71,6 @@ interface ContextMenuProps {
   onCopyPath?: (files: FileItem[]) => void;
   onInstallApk?: (file: FileItem) => void;
   onCopyFolderLink?: (path: string) => void;
-  onTransferToHost?: (files: FileItem[], move: boolean) => void;
 }
 
 interface MenuItem {
@@ -118,7 +116,6 @@ export function FileManagerContextMenu({
   onCopyPath,
   onInstallApk,
   onCopyFolderLink,
-  onTransferToHost,
 }: ContextMenuProps) {
   const { t } = useTranslation();
   const menuRef = useRef<HTMLDivElement>(null);
@@ -276,29 +273,6 @@ export function FileManagerContextMenu({
       });
     }
 
-    if (isFileContext && onTransferToHost) {
-      const isOnlyDirectories =
-        files.length > 0 && files.every((f) => f.type === "directory");
-      menuItems.push({
-        icon: <ArrowRightLeft className="size-3.5" />,
-        label: isMultipleFiles
-          ? t("transfer.copyItemsToHost", { count: files.length })
-          : isOnlyDirectories && isSingleFile
-            ? t("transfer.copyFolderToHost")
-            : t("transfer.copyToHost"),
-        action: () => onTransferToHost(files, false),
-      });
-      menuItems.push({
-        icon: <ArrowRightLeft className="size-3.5" />,
-        label: isMultipleFiles
-          ? t("transfer.moveItemsToHost", { count: files.length })
-          : isOnlyDirectories && isSingleFile
-            ? t("transfer.moveFolderToHost")
-            : t("transfer.moveToHost"),
-        action: () => onTransferToHost(files, true),
-      });
-    }
-
     if (
       isSingleFile &&
       files[0].type === "file" &&
@@ -322,11 +296,7 @@ export function FileManagerContextMenu({
         fileName.endsWith(".tar.bz2") ||
         fileName.endsWith(".tbz2") ||
         fileName.endsWith(".tar.xz") ||
-        fileName.endsWith(".gz") ||
-        fileName.endsWith(".bz2") ||
-        fileName.endsWith(".xz") ||
-        fileName.endsWith(".7z") ||
-        fileName.endsWith(".rar");
+        fileName.endsWith(".txz");
 
       if (isArchive) {
         menuItems.push({

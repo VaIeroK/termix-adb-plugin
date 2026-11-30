@@ -476,9 +476,6 @@ export async function compressSSHFiles(
   sessionId: string,
   paths: string[],
   archiveName: string,
-  _format?: string,
-  _hostId?: number,
-  _userId?: string,
 ): Promise<{ success: boolean; message: string; archivePath: string }> {
   const folder = parentPath(paths[0]);
   const name = /\.(tar\.gz|tgz)$/i.test(archiveName)

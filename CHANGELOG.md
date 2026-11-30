@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.3
+
+### Changed
+
+- The file manager opens at `/sdcard` when the connected device has that directory.
+- "Open in terminal" opens a separate window positioned relative to the file manager and starts in the selected folder.
+- Archive creation supports plain `.tar`, `.tar.gz`, `.tar.bz2` and `.tar.xz`, using Android's built-in `tar` compression modes. Extraction is limited to supported ZIP and TAR formats.
+- Removed unsupported host-to-host transfer controls and their unused progress UI from the ADB file manager.
+
+### Fixed
+
+- Canceling deletion in the confirmation step leaves the selected files in place.
+- Confirming archive creation now reaches the ADB operation instead of failing on a stale format variable.
+
 ## 1.2.2
 
 ### Added
