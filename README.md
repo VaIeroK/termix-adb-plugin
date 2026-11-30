@@ -8,7 +8,7 @@ The plugin also has a file manager for the device ("ADB Files"), built on the AD
 
 ## Compatibility
 
-This is a plugin API 2 plugin (`engine.api` `^2.0.0`) and needs Termix 26.11.2 or newer. Its backend runs in a separate plugin process (`network:sockets`) and its terminal in a sandboxed frame. For Termix 26.11.1 and older, use plugin 1.0.0 (API 1).
+This is a plugin API 2 plugin (`engine.api` `^2.7.0`) and needs Termix 26.11.3 or newer. Its backend runs in a separate plugin process (`network:sockets`) and its terminal in a sandboxed frame. The older 1.0.0 release uses API 1 and targets Termix 26.11.1 and older.
 
 ## Install
 
